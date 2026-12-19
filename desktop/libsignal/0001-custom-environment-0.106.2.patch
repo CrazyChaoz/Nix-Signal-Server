@@ -1,0 +1,320 @@
+diff --git a/node/ts/Native.ts b/node/ts/Native.ts
+index b777b5d..2386945 100644
+--- a/node/ts/Native.ts
++++ b/node/ts/Native.ts
+@@ -1805,6 +1805,15 @@ type NativeFunctions = {
+     remote_config: Wrapper<BridgedStringMap>,
+     build_variant: number
+   ) => ConnectionManager;
++  ConnectionManager_new_custom: (
++    chat_host: string,
++    chat_port: number,
++    root_cert_der: Uint8Array,
++    static_ipv4: string,
++    user_agent: string,
++    remote_config: Wrapper<BridgedStringMap>,
++    build_variant: number
++  ) => ConnectionManager;
+   ConnectionManager_on_network_change: (
+     connection_manager: Wrapper<ConnectionManager>
+   ) => void;
+@@ -4166,6 +4175,7 @@ const {
+   ComparableBackup_ReadUnencrypted,
+   ConnectionManager_clear_proxy,
+   ConnectionManager_new,
++  ConnectionManager_new_custom,
+   ConnectionManager_on_network_change,
+   ConnectionManager_set_censorship_circumvention_enabled,
+   ConnectionManager_set_invalid_proxy,
+@@ -5009,6 +5019,7 @@ export {
+   ComparableBackup_ReadUnencrypted,
+   ConnectionManager_clear_proxy,
+   ConnectionManager_new,
++  ConnectionManager_new_custom,
+   ConnectionManager_on_network_change,
+   ConnectionManager_set_censorship_circumvention_enabled,
+   ConnectionManager_set_invalid_proxy,
+diff --git a/node/ts/net.ts b/node/ts/net.ts
+index 077def6..9feb937 100644
+--- a/node/ts/net.ts
++++ b/node/ts/net.ts
+@@ -139,6 +139,27 @@ export type NetConstructorOptions = Readonly<
+       TESTING_localServer_rootCertificateDer: Bytes;
+       TESTING_localServer_httpVersion?: 1 | 2;
+     }
++  | {
++      /**
++       * Self-hosting extension (not upstream): talk to an arbitrary chat server instead of
++       * Signal's. The CDSI/SVR2/SVR-B enclave endpoints are pointed at the same host, so that
++       * nothing is sent to Signal-operated infrastructure by accident.
++       */
++      localTestServer?: false;
++      customServer: {
++        /** Host name (TLS SNI and certificate name) of the chat server. */
++        chatHost: string;
++        /** TCP port (default 443). */
++        chatPort?: number;
++        /** DER-encoded root certificate to trust; omit to use the platform trust store. */
++        rootCertificateDer?: Uint8Array;
++        /** If non-empty, used instead of DNS for `chatHost` (like a hosts-file entry). */
++        staticIpv4Addresses?: ReadonlyArray<string>;
++      };
++      userAgent: string;
++      remoteConfig?: Map<string, string>;
++      buildVariant?: BuildVariant;
++    }
+ >;
+ 
+ /** See {@link Net.setProxy()}. */
+@@ -195,6 +216,24 @@ export class Net {
+           options.TESTING_localServer_httpVersion ?? 1
+         )
+       );
++    } else if ('customServer' in options) {
++      const {
++        customServer,
++        userAgent,
++        remoteConfig = new Map<string, string>(),
++        buildVariant = BuildVariant.Production,
++      } = options;
++      this._connectionManager = newNativeHandle(
++        Native.ConnectionManager_new_custom(
++          customServer.chatHost,
++          customServer.chatPort ?? 443,
++          customServer.rootCertificateDer ?? new Uint8Array(),
++          (customServer.staticIpv4Addresses ?? []).join(','),
++          userAgent,
++          new BridgedStringMap(remoteConfig),
++          buildVariant
++        )
++      );
+     } else {
+       const {
+         env,
+@@ -250,7 +289,9 @@ export class Net {
+     listener: ConnectionEventsListener,
+     options?: { languages?: string[]; abortSignal?: AbortSignal }
+   ): Promise<UnauthenticatedChatConnection> {
+-    const env = this.options.localTestServer ? undefined : this.options.env;
++    const env = this.options.localTestServer
++      ? undefined
++      : this.environmentForServices();
+     return UnauthenticatedChatConnection.connect(
+       this.asyncContext,
+       this._connectionManager,
+@@ -669,7 +710,7 @@ export class Net {
+   svrB(auth: Readonly<ServiceAuth>): SvrB {
+     const env = this.options.localTestServer
+       ? Environment.Staging
+-      : this.options.env;
++      : this.environmentForServices();
+     return new SvrB(this.asyncContext, this._connectionManager, auth, env);
+   }
+ 
+@@ -686,7 +727,20 @@ export class Net {
+   svr2(auth: Readonly<ServiceAuth>): Svr2 {
+     const env = this.options.localTestServer
+       ? Environment.Staging
+-      : this.options.env;
++      : this.environmentForServices();
+     return new Svr2(this.asyncContext, this._connectionManager, auth, env);
+   }
++
++  /**
++   * The environment whose parameters (enclave measurements, key transparency keys) apply.
++   * Custom servers are derived from production (self-hosting extension).
++   */
++  private environmentForServices(): Environment {
++    if (this.options.localTestServer) {
++      return Environment.Staging;
++    }
++    return 'customServer' in this.options
++      ? Environment.Production
++      : this.options.env;
++  }
+ }
+diff --git a/rust/bridge/shared/src/net.rs b/rust/bridge/shared/src/net.rs
+index bb67772..51329d4 100644
+--- a/rust/bridge/shared/src/net.rs
++++ b/rust/bridge/shared/src/net.rs
+@@ -108,6 +108,38 @@ fn ConnectionManager_new(
+     )
+ }
+ 
++/// Self-hosting extension (not upstream): a connection manager for an arbitrary chat server.
++///
++/// Starts from the production environment and points the chat endpoints (and the enclave endpoints, so
++/// that nothing is sent to Signal-operated infrastructure by accident) at `chat_host:chat_port`.
++///
++/// - `root_cert_der`: DER-encoded root certificate to trust for that host; empty means "use the
++///   platform trust store".
++/// - `static_ipv4`: comma-separated IPv4 addresses for `chat_host`. If non-empty, they are used
++///   *instead of* DNS; if empty, normal DNS resolution applies.
++#[bridge_fn]
++fn ConnectionManager_new_custom(
++    chat_host: String,
++    chat_port: i32,
++    root_cert_der: &[u8],
++    static_ipv4: String,
++    user_agent: String,
++    remote_config: &mut BridgedStringMap,
++    build_variant: AsType<BuildVariant, u8>,
++) -> ConnectionManager {
++    // Explicitly configured addresses act like a hosts-file entry: never ask (system or public) DNS
++    // about a private deployment's host name.
++    let pin_static_ips = !static_ipv4.trim().is_empty();
++    let env = libsignal_net::env::custom::env(chat_host, chat_port, root_cert_der, &static_ipv4);
++    ConnectionManager::new_from_static_environment_with_dns(
++        env,
++        user_agent.as_str(),
++        remote_config.take(),
++        build_variant.into_inner(),
++        pin_static_ips,
++    )
++}
++
+ #[bridge_fn]
+ fn ConnectionManager_set_proxy(
+     connection_manager: &ConnectionManager,
+diff --git a/rust/bridge/shared/types/src/net.rs b/rust/bridge/shared/types/src/net.rs
+index 5b6a852..2fbd123 100644
+--- a/rust/bridge/shared/types/src/net.rs
++++ b/rust/bridge/shared/types/src/net.rs
+@@ -150,14 +150,33 @@ impl ConnectionManager {
+         user_agent: &str,
+         remote_config: HashMap<String, Arc<str>>,
+         build_variant: BuildVariant,
++    ) -> Self {
++        Self::new_from_static_environment_with_dns(env, user_agent, remote_config, build_variant, false)
++    }
++
++    /// Self-hosting extension (not upstream): like [`Self::new_from_static_environment`], but if
++    /// `pin_static_ips` is set, host names are resolved *only* from the environment's static IP
++    /// lists (like a hosts file) instead of using them as a fallback after system DNS and DoH.
++    pub fn new_from_static_environment_with_dns(
++        env: Env<'static>,
++        user_agent: &str,
++        remote_config: HashMap<String, Arc<str>>,
++        build_variant: BuildVariant,
++        pin_static_ips: bool,
+     ) -> Self {
+         let (network_change_event_tx, network_change_event_rx) = ::tokio::sync::watch::channel(());
+         let user_agent = UserAgent::with_libsignal_version(user_agent);
+ 
+-        let dns_resolver = DnsResolver::new_with_static_fallback(
+-            env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
+-            &network_change_event_rx,
+-        );
++        let dns_resolver = if pin_static_ips {
++            DnsResolver::new_from_static_map(
++                env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
++            )
++        } else {
++            DnsResolver::new_with_static_fallback(
++                env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
++                &network_change_event_rx,
++            )
++        };
+         let transport_connector =
+             std::sync::Mutex::new(TcpSslConnector::new_direct(dns_resolver.clone()));
+         let remote_config = RemoteConfig::new(remote_config, build_variant);
+diff --git a/rust/net/infra/src/dns.rs b/rust/net/infra/src/dns.rs
+index 4a8b6f3..affad91 100644
+--- a/rust/net/infra/src/dns.rs
++++ b/rust/net/infra/src/dns.rs
+@@ -155,7 +155,7 @@ impl DnsResolver {
+ 
+     /// Creates a DNS resolver that will only use a provided static map
+     /// to resolve DNS lookups
+-    #[cfg(feature = "test-util")]
++    // Self-hosting extension: also available outside tests (used for pinned custom environments).
+     pub fn new_from_static_map(static_map: HashMap<&'static str, LookupResult>) -> Self {
+         DnsResolver {
+             lookup_options: Arc::new([LookupOption {
+diff --git a/rust/net/src/env.rs b/rust/net/src/env.rs
+index d61cee6..dd94c50 100644
+--- a/rust/net/src/env.rs
++++ b/rust/net/src/env.rs
+@@ -916,6 +916,82 @@ pub const PROD: Env<'static> = Env {
+     reflector_providers: || &*REFLECTOR_PROVIDERS_PROD,
+ };
+ 
++/// Self-hosting extension (not upstream): environments for arbitrary, non-Signal-operated servers.
++pub mod custom {
++    use std::borrow::Cow;
++
++    use super::*;
++
++    /// Builds an environment from [`PROD`] whose chat endpoints point at `host:port`.
++    ///
++    /// The CDSI, SVR2 and SVR-B enclave endpoints are pointed at the same host as well, so that a client
++    /// configured for a custom server never contacts Signal-operated infrastructure (those enclave
++    /// services will simply fail unless the custom server provides them). Censorship-circumvention
++    /// reflectors and proxies are disabled: they only front Signal's own servers.
++    ///
++    /// - `port`: values outside `1..=65535` fall back to 443.
++    /// - `root_cert_der`: DER-encoded root certificate to trust; empty means the platform trust store.
++    /// - `static_ipv4`: comma-separated IPv4 addresses for `host` (see `ConnectionManager_new_custom`).
++    ///
++    /// The host name and address list are leaked to obtain `'static` lifetimes; environments are
++    /// created a handful of times per process, so this is negligible.
++    pub fn env(host: String, port: i32, root_cert_der: &[u8], static_ipv4: &str) -> Env<'static> {
++        let hostname: &'static str = Box::leak(host.into_boxed_str());
++        let port = u16::try_from(port)
++            .ok()
++            .and_then(NonZeroU16::new)
++            .unwrap_or(DEFAULT_HTTPS_PORT);
++        let cert = if root_cert_der.is_empty() {
++            RootCertificates::Native
++        } else {
++            RootCertificates::FromDer(Cow::Owned(root_cert_der.to_vec()))
++        };
++        let ip_v4: &'static [Ipv4Addr] = Box::leak(
++            static_ipv4
++                .split(',')
++                .map(str::trim)
++                .filter(|s| !s.is_empty())
++                .filter_map(|s| s.parse().ok())
++                .collect::<Vec<Ipv4Addr>>()
++                .into_boxed_slice(),
++        );
++
++        let point_at_custom_host = |template: &DomainConfig| DomainConfig {
++            ip_v4,
++            ip_v6: &[],
++            connect: ConnectionConfig {
++                hostname,
++                port,
++                cert: cert.clone(),
++                // Upstream chat uses websockets over HTTP/2 (RFC 8441 extended CONNECT), which typical
++                // reverse proxies (Caddy, nginx) do not offer; HTTP/1.1 upgrades work everywhere.
++                http_version: Some(HttpVersion::Http1_1),
++                proxy: None,
++                ..template.connect.clone()
++            },
++        };
++
++        let mut env = PROD;
++        env.chat_domain_config = point_at_custom_host(&env.chat_domain_config);
++        env.cdsi.domain_config = point_at_custom_host(&env.cdsi.domain_config);
++        env.svr2.current.domain_config = point_at_custom_host(&env.svr2.current.domain_config);
++        if let Some(previous) = env.svr2.previous.as_mut() {
++            previous.domain_config = point_at_custom_host(&previous.domain_config);
++        }
++        for endpoint in env
++            .svr_b
++            .current
++            .iter_mut()
++            .chain(env.svr_b.previous.iter_mut())
++            .flatten()
++        {
++            endpoint.domain_config = point_at_custom_host(&endpoint.domain_config);
++        }
++        env.reflector_providers = || &[];
++        env
++    }
++}
++
+ pub mod constants {
+     pub const CHAT_WEBSOCKET_PATH: &str = "/v1/websocket/";
+     pub const CHAT_PROVISIONING_PATH: &str = "/v1/websocket/provisioning/";

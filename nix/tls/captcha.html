@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- Self-hosted Signal: the registration captcha is stubbed (see STUBS.md). Signal clients open this page
+     in a WebView and wait for a signalcaptcha:// URL carrying the token; the server's no-op captcha client
+     accepts this one. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Captcha (stubbed)</title>
+</head>
+<body>
+  <p>Captcha is stubbed on this server. <a id="go" href="signalcaptcha://noop.noop.registration.noop">Continue</a></p>
+  <script>window.location.href = document.getElementById("go").href;</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+diff --git a/app/main.main.ts b/app/main.main.ts
+index 62e7029..cb521fe 100644
+--- a/app/main.main.ts
++++ b/app/main.main.ts
+@@ -2535,7 +2535,11 @@ function setupMenu(options?: Partial<CreateTemplateOptionsType>) {
+   const version = app.getVersion();
+   menuOptions = {
+     // options
+-    development,
++    // Self-hosting extension: a self-hosted server has no official primary-device app to link to,
++    // so offer "Set Up as Standalone Device" (otherwise development-only) for non-Signal servers.
++    development:
++      development ||
++      !new URL(config.get<string>('serverUrl')).hostname.endsWith('.signal.org'),
+     devTools: defaultWebPrefs.devTools,
+     includeSetup: false,
+     isNightly: isNightly(version),
+diff --git a/ts/textsecure/preconnect.preload.ts b/ts/textsecure/preconnect.preload.ts
+index 8de2865..805828a 100644
+--- a/ts/textsecure/preconnect.preload.ts
++++ b/ts/textsecure/preconnect.preload.ts
+@@ -46,6 +46,33 @@ function resolveLibsignalNet(
+     });
+   }
+ 
++  const { hostname, port } = new URL(url);
++  if (!hostname.endsWith('.signal.org')) {
++    // Self-hosting extension (needs the patched libsignal-client): any non-Signal server URL.
++    // Addresses listed for the host in build/dns-fallback.json are pinned (used instead of DNS).
++    const staticIpv4Addresses = (window.SignalContext.config.dnsFallback ?? [])
++      .filter(entry => entry.domain === hostname)
++      .flatMap(entry => entry.endpoints)
++      .filter(endpoint => endpoint.family === 'ipv4')
++      .map(endpoint => endpoint.address);
++    log.info(
++      `libsignal net environment resolved to custom server ${hostname}:${port || 443}` +
++        ` (pinned addresses: ${staticIpv4Addresses.length})`
++    );
++    return new Net.Net({
++      customServer: {
++        chatHost: hostname,
++        chatPort: port ? parseInt(port, 10) : 443,
++        rootCertificateDer:
++          certificateAuthority !== undefined
++            ? pemToDer(certificateAuthority)
++            : undefined,
++        staticIpv4Addresses,
++      },
++      userAgent,
++    });
++  }
++
+   log.info('libsignal net environment resolved to prod');
+   return new Net.Net({
+     env: Net.Environment.Production,
+diff --git a/ts/util/dns.node.ts b/ts/util/dns.node.ts
+index aa3db90..6ec0ff7 100644
+--- a/ts/util/dns.node.ts
++++ b/ts/util/dns.node.ts
+@@ -56,8 +56,14 @@ function lookupAll(
+       queryType = 'AAAA';
+     }
+ 
++    // Self-hosting extension: hosts listed in build/dns-fallback.json are pinned, i.e. resolved from
++    // that list *instead of* DNS (a self-hosted build ships only its own hosts there). Upstream only
++    // uses the list after a failed lookup, which never happens with wildcard search domains.
++    const pinned = fallbackAddrs.get(hostname);
+     try {
+-      if (electron.net) {
++      if (pinned) {
++        result = { endpoints: pinned.slice() };
++      } else if (electron.net) {
+         // Main process
+         result = await pTimeout(
+           electron.net.resolveHost(hostname, {

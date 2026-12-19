@@ -1,0 +1,284 @@
+diff --git a/java/client/src/main/java/org/signal/libsignal/net/Network.java b/java/client/src/main/java/org/signal/libsignal/net/Network.java
+index 09968ff..6dde2fe 100644
+--- a/java/client/src/main/java/org/signal/libsignal/net/Network.java
++++ b/java/client/src/main/java/org/signal/libsignal/net/Network.java
+@@ -64,6 +64,41 @@ public class Network {
+    */
+   public static final String SIGNAL_TLS_PROXY_SCHEME = "org.signal.tls";
+ 
++  /**
++   * Self-hosting extension (not upstream): an arbitrary, non-Signal-operated chat server.
++   *
++   * <p>The resulting {@link Network} talks to {@code chatHost:chatPort} for chat, provisioning and
++   * (so that nothing is sent to Signal-operated infrastructure by accident) the CDSI and SVR2
++   * enclave endpoints. Everything else is taken from {@link Environment#PRODUCTION}, which is also
++   * what {@code environment()} reports.
++   */
++  public static final class CustomEnvironment {
++    final String chatHost;
++    final int chatPort;
++    final byte[] rootCertificateDer;
++    final String staticIpv4Addresses;
++
++    /**
++     * @param chatHost host name of the chat server (TLS SNI and certificate name)
++     * @param chatPort TCP port of the chat server (1-65535; anything else means 443)
++     * @param rootCertificateDer DER-encoded root certificate to trust for that host, or {@code
++     *     null} / empty to use the platform trust store
++     * @param staticIpv4Addresses IPv4 addresses of {@code chatHost}. If non-empty they are used
++     *     instead of DNS (like a hosts-file entry); {@code null} or empty means normal DNS.
++     */
++    public CustomEnvironment(
++        String chatHost, int chatPort, byte[] rootCertificateDer, String[] staticIpv4Addresses) {
++      if (chatHost == null || chatHost.isEmpty()) {
++        throw new IllegalArgumentException("chatHost must not be empty");
++      }
++      this.chatHost = chatHost;
++      this.chatPort = chatPort;
++      this.rootCertificateDer = rootCertificateDer != null ? rootCertificateDer : new byte[0];
++      this.staticIpv4Addresses =
++          staticIpv4Addresses != null ? String.join(",", staticIpv4Addresses) : "";
++    }
++  }
++
+   private final TokioAsyncContext tokioAsyncContext;
+ 
+   private final ConnectionManager connectionManager;
+@@ -95,6 +130,16 @@ public class Network {
+     this.connectionManager = new ConnectionManager(env, userAgent, remoteConfig, buildVariant);
+   }
+ 
++  /** Self-hosting extension (not upstream): connect to a custom chat server. */
++  public Network(
++      CustomEnvironment env,
++      String userAgent,
++      Map<String, String> remoteConfig,
++      BuildVariant buildVariant) {
++    this.tokioAsyncContext = new TokioAsyncContext();
++    this.connectionManager = new ConnectionManager(env, userAgent, remoteConfig, buildVariant);
++  }
++
+   /**
+    * Get the SVR-B (Secure Value Recovery for Backups) service for this network instance.
+    *
+@@ -405,6 +450,27 @@ public class Network {
+       this.environment = env;
+     }
+ 
++    private ConnectionManager(
++        CustomEnvironment env,
++        String userAgent,
++        Map<String, String> remoteConfig,
++        BuildVariant buildVariant) {
++      super(
++          new BridgedStringMap(remoteConfig)
++              .guardedMap(
++                  map ->
++                      Native.ConnectionManager_new_custom(
++                          env.chatHost,
++                          env.chatPort,
++                          env.rootCertificateDer,
++                          env.staticIpv4Addresses,
++                          userAgent,
++                          map,
++                          buildVariant.value)));
++      // The custom environment is derived from production (enclave parameters, key transparency)
++      this.environment = Environment.PRODUCTION;
++    }
++
+     private void setProxy(
+         String scheme, String host, Integer port, String username, String password)
+         throws IOException {
+diff --git a/java/shared/java/org/signal/libsignal/internal/Native.kt b/java/shared/java/org/signal/libsignal/internal/Native.kt
+index 492915c..11bdfa8 100644
+--- a/java/shared/java/org/signal/libsignal/internal/Native.kt
++++ b/java/shared/java/org/signal/libsignal/internal/Native.kt
+@@ -356,6 +356,8 @@ internal object Native {
+   @JvmStatic
+   public external fun ConnectionManager_new(environment: Int, userAgent: String, remoteConfig: ObjectHandle, buildVariant: Int): ObjectHandle
+   @JvmStatic
++  public external fun ConnectionManager_new_custom(chatHost: String, chatPort: Int, rootCertDer: ByteArray, staticIpv4: String, userAgent: String, remoteConfig: ObjectHandle, buildVariant: Int): ObjectHandle
++  @JvmStatic
+   public external fun ConnectionManager_on_network_change(connectionManager: ObjectHandle): Unit
+   @JvmStatic
+   public external fun ConnectionManager_set_censorship_circumvention_enabled(connectionManager: ObjectHandle, enabled: Boolean): Unit
+diff --git a/rust/bridge/shared/src/net.rs b/rust/bridge/shared/src/net.rs
+index 9190359..576421a 100644
+--- a/rust/bridge/shared/src/net.rs
++++ b/rust/bridge/shared/src/net.rs
+@@ -107,6 +107,38 @@ fn ConnectionManager_new(
+     )
+ }
+ 
++/// Self-hosting extension (not upstream): a connection manager for an arbitrary chat server.
++///
++/// Starts from the production environment and points the chat endpoints (and the enclave endpoints, so
++/// that nothing is sent to Signal-operated infrastructure by accident) at `chat_host:chat_port`.
++///
++/// - `root_cert_der`: DER-encoded root certificate to trust for that host; empty means "use the
++///   platform trust store".
++/// - `static_ipv4`: comma-separated IPv4 addresses for `chat_host`. If non-empty, they are used
++///   *instead of* DNS; if empty, normal DNS resolution applies.
++#[bridge_fn]
++fn ConnectionManager_new_custom(
++    chat_host: String,
++    chat_port: i32,
++    root_cert_der: &[u8],
++    static_ipv4: String,
++    user_agent: String,
++    remote_config: &mut BridgedStringMap,
++    build_variant: AsType<BuildVariant, u8>,
++) -> ConnectionManager {
++    // Explicitly configured addresses act like a hosts-file entry: never ask (system or public) DNS
++    // about a private deployment's host name.
++    let pin_static_ips = !static_ipv4.trim().is_empty();
++    let env = libsignal_net::env::custom::env(chat_host, chat_port, root_cert_der, &static_ipv4);
++    ConnectionManager::new_from_static_environment_with_dns(
++        env,
++        user_agent.as_str(),
++        remote_config.take(),
++        build_variant.into_inner(),
++        pin_static_ips,
++    )
++}
++
+ #[bridge_fn]
+ fn ConnectionManager_set_proxy(
+     connection_manager: &ConnectionManager,
+diff --git a/rust/bridge/shared/types/src/net.rs b/rust/bridge/shared/types/src/net.rs
+index 4c57ea6..99d20fe 100644
+--- a/rust/bridge/shared/types/src/net.rs
++++ b/rust/bridge/shared/types/src/net.rs
+@@ -146,14 +146,33 @@ impl ConnectionManager {
+         user_agent: &str,
+         remote_config: HashMap<String, Arc<str>>,
+         build_variant: BuildVariant,
++    ) -> Self {
++        Self::new_from_static_environment_with_dns(env, user_agent, remote_config, build_variant, false)
++    }
++
++    /// Self-hosting extension (not upstream): like [`Self::new_from_static_environment`], but if
++    /// `pin_static_ips` is set, host names are resolved *only* from the environment's static IP
++    /// lists (like a hosts file) instead of using them as a fallback after system DNS and DoH.
++    pub fn new_from_static_environment_with_dns(
++        env: Env<'static>,
++        user_agent: &str,
++        remote_config: HashMap<String, Arc<str>>,
++        build_variant: BuildVariant,
++        pin_static_ips: bool,
+     ) -> Self {
+         let (network_change_event_tx, network_change_event_rx) = ::tokio::sync::watch::channel(());
+         let user_agent = UserAgent::with_libsignal_version(user_agent);
+ 
+-        let dns_resolver = DnsResolver::new_with_static_fallback(
+-            env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
+-            &network_change_event_rx,
+-        );
++        let dns_resolver = if pin_static_ips {
++            DnsResolver::new_from_static_map(
++                env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
++            )
++        } else {
++            DnsResolver::new_with_static_fallback(
++                env.static_fallback(StaticIpOrder::Shuffled(&mut rand::rngs::OsRng.unwrap_err())),
++                &network_change_event_rx,
++            )
++        };
+         let transport_connector =
+             std::sync::Mutex::new(TcpSslConnector::new_direct(dns_resolver.clone()));
+         let remote_config = RemoteConfig::new(remote_config, build_variant);
+diff --git a/rust/net/infra/src/dns.rs b/rust/net/infra/src/dns.rs
+index f72dfd9..1866580 100644
+--- a/rust/net/infra/src/dns.rs
++++ b/rust/net/infra/src/dns.rs
+@@ -156,7 +156,7 @@ impl DnsResolver {
+ 
+     /// Creates a DNS resolver that will only use a provided static map
+     /// to resolve DNS lookups
+-    #[cfg(feature = "test-util")]
++    // Self-hosting extension: also available outside tests (used for pinned custom environments).
+     pub fn new_from_static_map(static_map: HashMap<&'static str, LookupResult>) -> Self {
+         DnsResolver {
+             lookup_options: Arc::new([LookupOption {
+diff --git a/rust/net/src/env.rs b/rust/net/src/env.rs
+index ab31826..61f4124 100644
+--- a/rust/net/src/env.rs
++++ b/rust/net/src/env.rs
+@@ -865,6 +865,77 @@ pub const PROD: Env<'static> = Env {
+     keytrans_config: KEYTRANS_CONFIG_PROD,
+ };
+ 
++/// Self-hosting extension (not upstream): environments for arbitrary, non-Signal-operated servers.
++pub mod custom {
++    use std::borrow::Cow;
++
++    use super::*;
++
++    /// Builds an environment from [`PROD`] whose chat endpoints point at `host:port`.
++    ///
++    /// The CDSI, SVR2 and SVR-B enclave endpoints are pointed at the same host as well, so that a client
++    /// configured for a custom server never contacts Signal-operated infrastructure. (Those enclave
++    /// services will simply fail unless the custom server provides them.)
++    ///
++    /// - `port`: values outside `1..=65535` fall back to 443.
++    /// - `root_cert_der`: DER-encoded root certificate to trust; empty means the platform trust store.
++    /// - `static_ipv4`: comma-separated IPv4 addresses for `host` (see `ConnectionManager_new_custom`).
++    ///
++    /// The host name and address list are leaked to obtain `'static` lifetimes; environments are
++    /// created a handful of times per process, so this is negligible.
++    pub fn env(host: String, port: i32, root_cert_der: &[u8], static_ipv4: &str) -> Env<'static> {
++        let hostname: &'static str = Box::leak(host.into_boxed_str());
++        let port = u16::try_from(port)
++            .ok()
++            .and_then(NonZeroU16::new)
++            .unwrap_or(DEFAULT_HTTPS_PORT);
++        let cert = if root_cert_der.is_empty() {
++            RootCertificates::Native
++        } else {
++            RootCertificates::FromDer(Cow::Owned(root_cert_der.to_vec()))
++        };
++        let ip_v4: &'static [Ipv4Addr] = Box::leak(
++            static_ipv4
++                .split(',')
++                .map(str::trim)
++                .filter(|s| !s.is_empty())
++                .filter_map(|s| s.parse().ok())
++                .collect::<Vec<Ipv4Addr>>()
++                .into_boxed_slice(),
++        );
++
++        let point_at_custom_host = |template: &DomainConfig| DomainConfig {
++            ip_v4,
++            ip_v6: &[],
++            connect: ConnectionConfig {
++                hostname,
++                port,
++                cert: cert.clone(),
++                // Signal's censorship-circumvention proxies only front Signal's own servers
++                proxy: None,
++                ..template.connect.clone()
++            },
++        };
++
++        let mut env = PROD;
++        env.chat_domain_config = point_at_custom_host(&env.chat_domain_config);
++        env.experimental_chat_h2_domain_config =
++            point_at_custom_host(&env.experimental_chat_h2_domain_config);
++        env.cdsi.domain_config = point_at_custom_host(&env.cdsi.domain_config);
++        env.svr2.domain_config = point_at_custom_host(&env.svr2.domain_config);
++        for endpoint in env
++            .svr_b
++            .current
++            .iter_mut()
++            .chain(env.svr_b.previous.iter_mut())
++            .flatten()
++        {
++            endpoint.domain_config = point_at_custom_host(&endpoint.domain_config);
++        }
++        env
++    }
++}
++
+ pub mod constants {
+     pub const CHAT_WEBSOCKET_PATH: &str = "/v1/websocket/";
+     pub const CHAT_PROVISIONING_PATH: &str = "/v1/websocket/provisioning/";

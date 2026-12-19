@@ -1,0 +1,27 @@
+diff --git a/frontend/src/bin/generate_calling_params.rs b/frontend/src/bin/generate_calling_params.rs
+new file mode 100644
+index 0000000..c2bbfad
+--- /dev/null
++++ b/frontend/src/bin/generate_calling_params.rs
+@@ -0,0 +1,21 @@
++//
++// Self-hosting addition (not upstream): generate "standard" (V1) generic server params for call links.
++//
++// Signal-Server's Java API only generates legacy (V0) GenericServerSecretParams, but the frontend
++// requires the current calling key (`--zkparams`, Signal-Server's callingZkConfig / ?v101 credentials)
++// to be V1 and the old one (`--old-zkparams`, callingZkConfigPreV101) to be V0.
++//
++// Prints two lines: SECRET=<base64> and PUBLIC=<base64>.
++//
++
++use base64::{Engine, engine::general_purpose::STANDARD};
++use rand::RngExt;
++use zkgroup::generic_server_params::{GenericServerSecretParams, GenericServerSecretParamsStandard};
++
++fn main() {
++    let randomness: [u8; 32] = rand::rng().random();
++    let secret: GenericServerSecretParams = GenericServerSecretParamsStandard::generate(randomness).into();
++    let public = secret.get_public_params();
++    println!("SECRET={}", STANDARD.encode(zkgroup::serialize(&secret)));
++    println!("PUBLIC={}", STANDARD.encode(zkgroup::serialize(&public)));
++}

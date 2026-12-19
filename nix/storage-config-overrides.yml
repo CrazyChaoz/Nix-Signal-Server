@@ -1,0 +1,46 @@
+# Overrides deep-merged on top of storage-service's src/test/resources/config/test.yml by `signal-server-stack`.
+# @PLACEHOLDERS@ are filled in at start; the secrets come from the chat server's secrets.yml so both services agree.
+
+logging:
+  level: INFO
+
+# Persistent sqlite-backed emulator (little_bigtable) instead of Google Cloud Bigtable / the in-memory emulator
+bigtable:
+  type: selfhost                       # provided by nix/storage-overlay-src (creates missing tables only)
+  emulatorHost: 127.0.0.1
+  emulatorPort: @BIGTABLE_PORT@
+  projectId: signal-selfhost
+  instanceId: signal-selfhost
+
+# Verifies the storage credentials the chat server issues on GET /v1/storage/auth.
+# = hex(storageService.userAuthenticationTokenSharedSecret)
+authentication:
+  key: "@STORAGE_AUTH_KEY_HEX@"
+
+# Verifies group auth credentials and profile key credentials issued by the chat server.
+# = zkConfig-libsignal-0.42.serverSecret (the chat server's groupsZkConfig secret)
+zkConfig:
+  serverSecret: "@ZK_GROUPS_SECRET@"
+
+group:
+  # Shared with external services that verify group membership (Signal-Calling-Service for group calls)
+  externalServiceSecret: "@GROUP_EXTERNAL_SERVICE_SECRET_HEX@"
+
+# Group avatar upload forms (S3 POST policy). Signed for the local S3 bucket; clients must upload to
+# SIGNAL_CDN_BASE_URL, see STUBS.md.
+cdn:
+  accessKey: "@S3_ACCESS_KEY@"
+  accessSecret: "@S3_SECRET_KEY@"
+  bucket: cdn
+  region: us-east-1
+
+server:
+  applicationConnectors:
+    - type: http
+      bindHost: @BIND_HOST@
+      port: @STORAGE_PORT@
+      useForwardedHeaders: true
+  adminConnectors:
+    - type: http
+      bindHost: 127.0.0.1
+      port: @STORAGE_ADMIN_PORT@

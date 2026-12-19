@@ -1,0 +1,120 @@
+# Overrides deep-merged on top of upstream's service/src/test/resources/config/test.yml by `signal-server-init`.
+#
+# Upstream's test.yml uses `type: local` backends, which spin up Docker containers through Testcontainers and
+# throw all data away on exit. Here we point every backend at real, persistent, natively running services that
+# `signal-server-stack` starts from nixpkgs instead.
+#
+# @PLACEHOLDERS@ are replaced by signal-server-init. Everything not mentioned here is inherited from test.yml;
+# see STUBS.md for what that means feature-wise.
+
+logging:
+  level: INFO
+  loggers:
+    # MobileCoin/currency providers are stubbed: every refresh gets empty rates and logs a WARN with a
+    # stack trace ("Map must not be empty"). Harmless; only show real errors from it.
+    org.whispersystems.textsecuregcm.currency.CurrencyConversionManager: ERROR
+
+# Credentials for the local S3 server (versitygw) and DynamoDB Local (which accepts anything)
+awsCredentialsProvider:
+  type: static
+  accessKeyId: secret://aws.accessKeyId
+  secretAccessKey: secret://aws.secretAccessKey
+
+# --- Storage backends ------------------------------------------------------------------------------------------
+
+dynamoDbClient:
+  type: selfhost                       # provided by nix/overlay-src (creates missing tables, never drops them)
+  endpoint: http://127.0.0.1:@DYNAMODB_PORT@
+  region: local
+
+# upstream's test.yml names three tables differently from the schema its tests (and our
+# SelfHostedDynamoDbFactory) create them with; without this, GET /v[12]/config fails (remote config)
+dynamoDbTables:
+  remoteConfig:
+    tableName: remote_configs_test
+  appleDeviceChecks:
+    tableName: apple_device_check
+  appleDeviceCheckPublicKeys:
+    tableName: apple_device_check_key_constraint
+
+cacheCluster:
+  type: default
+  configurationUri: redis://127.0.0.1:@REDIS_CLUSTER_PORT@
+
+pushSchedulerCluster:
+  type: default
+  configurationUri: redis://127.0.0.1:@REDIS_CLUSTER_PORT@
+
+rateLimitersCluster:
+  type: default
+  configurationUri: redis://127.0.0.1:@REDIS_CLUSTER_PORT@
+
+pubsub:
+  type: default
+  uri: redis://127.0.0.1:@REDIS_PUBSUB_PORT@
+
+foundationDbMessages:
+  clusters:
+    "messages-0":
+      type: default
+      clusterFileUrl: file://@STATE_DIR@/fdb/fdb.cluster
+
+# One-time post-quantum (KEM) prekeys are stored in S3 pages
+pagedSingleUseKEMPreKeyStore:
+  bucket: prekeys
+  region: us-east-1
+  endpointOverride: http://127.0.0.1:@S3_PORT@
+
+# Profile avatars / legacy CDN bucket. Uploads are signed for `baseUrl`, so clients must be able to reach it.
+cdn:
+  baseUrl: @CDN_BASE_URL@
+  bucket: cdn
+  region: us-east-1
+  endpointOverride: http://127.0.0.1:@S3_PORT@
+  credentials:
+    accessKeyId: secret://cdn.accessKey
+    secretAccessKey: secret://cdn.accessSecret
+
+# Groups / storage sync run in the separate storage-service; the chat server only calls it to delete a deleted
+# account's stored data (plain HTTP on localhost, so the CA list from test.yml is unused)
+storageService:
+  uri: http://127.0.0.1:@STORAGE_PORT@
+  userAuthenticationTokenSharedSecret: secret://storageService.userAuthenticationTokenSharedSecret
+
+# --- Freshly generated identities (see SelfHostedKeygen) -----------------------------------------------------
+
+unidentifiedDelivery:
+  certificate: @UD_CERTIFICATE@
+  privateKey: secret://unidentifiedDelivery.privateKey
+  expiresDays: 7
+  embedSigner: true
+
+groupsZkConfig:
+  serverPublic: @ZK_GROUPS_PUBLIC@
+  serverSecret: secret://zkConfig-libsignal-0.42.serverSecret
+
+# --- Network ---------------------------------------------------------------------------------------------------
+
+server:
+  applicationConnectors:
+    - type: h2c                        # plain HTTP/1.1 + h2c; terminate TLS in a reverse proxy
+      bindHost: @BIND_HOST@
+      port: @HTTP_PORT@
+      useForwardedHeaders: true
+  adminConnectors:
+    - type: http
+      bindHost: 127.0.0.1
+      port: @ADMIN_PORT@
+
+# "Omnibus" HTTP/2 front door: serves gRPC and proxies /v1/websocket/* to the Jetty server above
+grpc:
+  bindAddress: @BIND_HOST@
+  port: @GRPC_PORT@
+  websocketAddress: 127.0.0.1
+  websocketPort: @HTTP_PORT@
+  h2c: true
+
+# Upstream's test value is only 1 KiB
+attachments:
+  maxAttachmentUploadSizeInBytes: 104857600
+  maxMessageBackupUploadSizeInBytes: 104857600

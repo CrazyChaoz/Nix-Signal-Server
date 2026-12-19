@@ -1,0 +1,186 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index fd3e04f..012ff7b 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -200,6 +200,9 @@ android {
+   }
+ 
+   defaultConfig {
++    // self-hosted deployment (see signal-server flake, android/): separate app id, can coexist with Signal
++    applicationId = "@SELFHOST_APP_ID@"
++
+     if (currentHotfixVersion >= maxHotfixVersions) {
+       throw AssertionError("Hotfix version offset is too large!")
+     }
+@@ -216,19 +219,19 @@ android {
+ 
+     buildConfigField("long", "BUILD_TIMESTAMP", getLastCommitTimestamp() + "L")
+     buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
+-    buildConfigField("String", "SIGNAL_URL", "\"https://chat.signal.org\"")
+-    buildConfigField("String", "STORAGE_URL", "\"https://storage.signal.org\"")
+-    buildConfigField("String", "SIGNAL_CDN_URL", "\"https://cdn.signal.org\"")
+-    buildConfigField("String", "SIGNAL_CDN2_URL", "\"https://cdn2.signal.org\"")
+-    buildConfigField("String", "SIGNAL_CDN3_URL", "\"https://cdn3.signal.org\"")
+-    buildConfigField("String", "SIGNAL_CDSI_URL", "\"https://cdsi.signal.org\"")
+-    buildConfigField("String", "SIGNAL_SERVICE_STATUS_URL", "\"uptime.signal.org\"")
+-    buildConfigField("String", "SIGNAL_SVR2_URL", "\"https://svr2.signal.org\"")
+-    buildConfigField("String", "SIGNAL_SFU_URL", "\"https://sfu.voip.signal.org\"")
++    buildConfigField("String", "SIGNAL_URL", "\"@SELFHOST_CHAT_URL@\"")
++    buildConfigField("String", "STORAGE_URL", "\"@SELFHOST_STORAGE_URL@\"")
++    buildConfigField("String", "SIGNAL_CDN_URL", "\"@SELFHOST_CDN_URL@\"")
++    buildConfigField("String", "SIGNAL_CDN2_URL", "\"@SELFHOST_CDN_URL@\"")
++    buildConfigField("String", "SIGNAL_CDN3_URL", "\"@SELFHOST_CDN_URL@\"")
++    buildConfigField("String", "SIGNAL_CDSI_URL", "\"@SELFHOST_CHAT_URL@\"")
++    buildConfigField("String", "SIGNAL_SERVICE_STATUS_URL", "\"@SELFHOST_CHAT_HOST@\"")
++    buildConfigField("String", "SIGNAL_SVR2_URL", "\"@SELFHOST_CHAT_URL@\"")
++    buildConfigField("String", "SIGNAL_SFU_URL", "\"@SELFHOST_SFU_URL@\"")
+     buildConfigField("String", "SIGNAL_STAGING_SFU_URL", "\"https://sfu.staging.voip.signal.org\"")
+     buildConfigField("String[]", "SIGNAL_SFU_INTERNAL_NAMES", "new String[]{\"Test\", \"Staging\", \"Development\"}")
+     buildConfigField("String[]", "SIGNAL_SFU_INTERNAL_URLS", "new String[]{\"https://sfu.test.voip.signal.org\", \"https://sfu.staging.voip.signal.org\", \"https://sfu.staging.test.voip.signal.org\"}")
+-    buildConfigField("String", "CONTENT_PROXY_HOST", "\"contentproxy.signal.org\"")
++    buildConfigField("String", "CONTENT_PROXY_HOST", "\"@SELFHOST_CHAT_HOST@\"")
+     buildConfigField("int", "CONTENT_PROXY_PORT", "443")
+     buildConfigField("String[]", "SIGNAL_SERVICE_IPS", rootProject.extra["service_ips"] as String)
+     buildConfigField("String[]", "SIGNAL_STORAGE_IPS", rootProject.extra["storage_ips"] as String)
+@@ -242,17 +245,21 @@ android {
+     buildConfigField("String", "SIGNAL_AGENT", "\"OWA\"")
+     buildConfigField("String", "SVR2_MRENCLAVE_LEGACY", "\"29cd63c87bea751e3bfd0fbd401279192e2e5c99948b4ee9437eafc4968355fb\"")
+     buildConfigField("String", "SVR2_MRENCLAVE", "\"1240acbd4aa26974184844c8a46b1022d3957ac8a76c1fd8f5b1a15141ee0708\"")
+-    buildConfigField("String[]", "UNIDENTIFIED_SENDER_TRUST_ROOTS", "new String[]{ \"BXu6QIKVz5MA8gstzfOgRQGqyLqOwNKHL6INkv3IHWMF\", \"BUkY0I+9+oPgDCn4+Ac6Iu813yvqkDr/ga8DzLxFxuk6\"}")
+-    buildConfigField("String", "ZKGROUP_SERVER_PUBLIC_PARAMS", "\"AMhf5ywVwITZMsff/eCyudZx9JDmkkkbV6PInzG4p8x3VqVJSFiMvnvlEKWuRob/1eaIetR31IYeAbm0NdOuHH8Qi+Rexi1wLlpzIo1gstHWBfZzy1+qHRV5A4TqPp15YzBPm0WSggW6PbSn+F4lf57VCnHF7p8SvzAA2ZZJPYJURt8X7bbg+H3i+PEjH9DXItNEqs2sNcug37xZQDLm7X36nOoGPs54XsEGzPdEV+itQNGUFEjY6X9Uv+Acuks7NpyGvCoKxGwgKgE5XyJ+nNKlyHHOLb6N1NuHyBrZrgtY/JYJHRooo5CEqYKBqdFnmbTVGEkCvJKxLnjwKWf+fEPoWeQFj5ObDjcKMZf2Jm2Ae69x+ikU5gBXsRmoF94GXTLfN0/vLt98KDPnxwAQL9j5V1jGOY8jQl6MLxEs56cwXN0dqCnImzVH3TZT1cJ8SW1BRX6qIVxEzjsSGx3yxF3suAilPMqGRp4ffyopjMD1JXiKR2RwLKzizUe5e8XyGOy9fplzhw3jVzTRyUZTRSZKkMLWcQ/gv0E4aONNqs4P+NameAZYOD12qRkxosQQP5uux6B2nRyZ7sAV54DgFyLiRcq1FvwKw2EPQdk4HDoePrO/RNUbyNddnM/mMgj4FW65xCoT1LmjrIjsv/Ggdlx46ueczhMgtBunx1/w8k8V+l8LVZ8gAT6wkU5J+DPQalQguMg12Jzug3q4TbdHiGCmD9EunCwOmsLuLJkz6EcSYXtrlDEnAM+hicw7iergYLLlMXpfTdGxJCWJmP4zqUFeTTmsmhsjGBt7NiEB/9pFFEB3pSbf4iiUukw63Eo8Aqnf4iwob6X1QviCWuc8t0LUlT9vALgh/f2DPVOOmR0RW6bgRvc7DSF20V/omg+YBw==\"")
+-    buildConfigField("String", "GENERIC_SERVER_PUBLIC_PARAMS", "\"AByD873dTilmOSG0TjKrvpeaKEsUmIO8Vx9BeMmftwUs9v7ikPwM8P3OHyT0+X3EUMZrSe9VUp26Wai51Q9I8mdk0hX/yo7CeFGJyzoOqn8e/i4Ygbn5HoAyXJx5eXfIbqpc0bIxzju4H/HOQeOpt6h742qii5u/cbwOhFZCsMIbElZTaeU+BWMBQiZHIGHT5IE0qCordQKZ5iPZom0HeFa8Yq0ShuEyAl0WINBiY6xE3H/9WnvzXBbMuuk//eRxXgzO8ieCeK8FwQNxbfXqZm6Ro1cMhCOF3u7xoX83QhpN\"")
+-    buildConfigField("String", "BACKUP_SERVER_PUBLIC_PARAMS", "\"AJwNSU55fsFCbgaxGRD11wO1juAs8Yr5GF8FPlGzzvdJJIKH5/4CC7ZJSOe3yL2vturVaRU2Cx0n751Vt8wkj1bozK3CBV1UokxV09GWf+hdVImLGjXGYLLhnI1J2TWEe7iWHyb553EEnRb5oxr9n3lUbNAJuRmFM7hrr0Al0F0wrDD4S8lo2mGaXe0MJCOM166F8oYRQqpFeEHfiLnxA1O8ZLh7vMdv4g9jI5phpRBTsJ5IjiJrWeP0zdIGHEssUeprDZ9OUJ14m0v61eYJMKsf59Bn+mAT2a7YfB+Don9O\"")
++    buildConfigField("String[]", "UNIDENTIFIED_SENDER_TRUST_ROOTS", "new String[]{ \"@SELFHOST_TRUST_ROOT@\"}")
++    buildConfigField("String", "ZKGROUP_SERVER_PUBLIC_PARAMS", "\"@SELFHOST_ZKGROUP_PARAMS@\"")
++    buildConfigField("String", "GENERIC_SERVER_PUBLIC_PARAMS", "\"@SELFHOST_GENERIC_PARAMS_CALLING@\"")
++    buildConfigField("String", "BACKUP_SERVER_PUBLIC_PARAMS", "\"@SELFHOST_GENERIC_PARAMS_CHAT@\"")
+     buildConfigField("String[]", "LANGUAGES", "new String[]{ ${languagesForBuildConfigProvider.get()} }")
+     buildConfigField("int", "CANONICAL_VERSION_CODE", "$canonicalVersionCode")
+     buildConfigField("String", "DEFAULT_CURRENCIES", "\"EUR,AUD,GBP,CAD,CNY\"")
+     buildConfigField("String", "GIPHY_API_KEY", "\"3o6ZsYH6U6Eri53TXy\"")
+-    buildConfigField("String", "SIGNAL_CAPTCHA_URL", "\"https://signalcaptchas.org/registration/generate.html\"")
+-    buildConfigField("String", "RECAPTCHA_PROOF_URL", "\"https://signalcaptchas.org/challenge/generate.html\"")
++    buildConfigField("String", "SIGNAL_CAPTCHA_URL", "\"@SELFHOST_CAPTCHA_URL@\"")
++    buildConfigField("String", "RECAPTCHA_PROOF_URL", "\"@SELFHOST_CHAT_URL@/captcha/challenge/generate.html\"")
+     buildConfigField("org.signal.libsignal.net.Network.Environment", "LIBSIGNAL_NET_ENV", "org.signal.libsignal.net.Network.Environment.PRODUCTION")
++    // self-hosted chat server for libsignal-net (Network.CustomEnvironment, patched libsignal)
++    buildConfigField("String", "SELFHOST_CHAT_HOST", "\"@SELFHOST_CHAT_HOST@\"")
++    buildConfigField("int", "SELFHOST_CHAT_PORT", "@SELFHOST_PORT@")
++    buildConfigField("String", "SELFHOST_CA_DER_BASE64", "\"@SELFHOST_CA_DER_BASE64@\"")
+     buildConfigField("int", "LIBSIGNAL_LOG_LEVEL", "org.signal.libsignal.protocol.logging.SignalProtocolLogger.INFO")
+ 
+     buildConfigField("String", "BUILD_DISTRIBUTION_TYPE", "\"unset\"")
+@@ -266,7 +273,7 @@ android {
+     buildConfigField("boolean", "USE_STRING_ID", "false")
+ 
+     ndk {
+-      abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
++      abiFilters += listOf(@SELFHOST_ABIS@)
+     }
+     resourceConfigurations += listOf()
+ 
+@@ -274,7 +281,7 @@ android {
+       abi {
+         isEnable = !project.hasProperty("generateBaselineProfile")
+         reset()
+-        include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
++        include(@SELFHOST_ABIS@)
+         isUniversalApk = true
+       }
+     }
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/dependencies/ApplicationDependencyProvider.java b/app/src/main/java/org/thoughtcrime/securesms/dependencies/ApplicationDependencyProvider.java
+index 430084b..5c3b357 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/dependencies/ApplicationDependencyProvider.java
++++ b/app/src/main/java/org/thoughtcrime/securesms/dependencies/ApplicationDependencyProvider.java
+@@ -286,7 +286,12 @@ public class ApplicationDependencyProvider implements AppDependencies.Provider {
+ 
+   @Override
+   public @NonNull Network provideLibsignalNetwork(@NonNull SignalServiceConfiguration config) {
+-    Network network = new Network(BuildConfig.LIBSIGNAL_NET_ENV, StandardUserAgentInterceptor.USER_AGENT, RemoteConfig.getLibsignalConfigs(), Network.BuildVariant.PRODUCTION);
++    // Self-hosted deployment: libsignal-net talks to our chat server (patched libsignal, Network.CustomEnvironment)
++    Network.CustomEnvironment selfHosted = new Network.CustomEnvironment(BuildConfig.SELFHOST_CHAT_HOST,
++                                                                          BuildConfig.SELFHOST_CHAT_PORT,
++                                                                          org.signal.core.util.Base64.decodeOrThrow(BuildConfig.SELFHOST_CA_DER_BASE64),
++                                                                          BuildConfig.SIGNAL_SERVICE_IPS);
++    Network network = new Network(selfHosted, StandardUserAgentInterceptor.USER_AGENT, RemoteConfig.getLibsignalConfigs(), Network.BuildVariant.PRODUCTION);
+     LibSignalNetworkExtensions.applyConfiguration(network, config);
+ 
+     return network;
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/push/SignalServiceNetworkAccess.kt b/app/src/main/java/org/thoughtcrime/securesms/push/SignalServiceNetworkAccess.kt
+index 54781a4..d6e8baa 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/push/SignalServiceNetworkAccess.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/push/SignalServiceNetworkAccess.kt
+@@ -16,7 +16,6 @@ import org.signal.core.util.logging.Log
+ import org.thoughtcrime.securesms.BuildConfig
+ import org.thoughtcrime.securesms.keyvalue.SettingsValues
+ import org.thoughtcrime.securesms.keyvalue.SignalStore
+-import org.thoughtcrime.securesms.net.CustomDns
+ import org.thoughtcrime.securesms.net.DeprecatedClientPreventionInterceptor
+ import org.thoughtcrime.securesms.net.DeviceTransferBlockingInterceptor
+ import org.thoughtcrime.securesms.net.RemoteDeprecationDetectorInterceptor
+@@ -44,9 +43,9 @@ class SignalServiceNetworkAccess(context: Context) {
+     private val TAG = Log.tag(SignalServiceNetworkAccess::class.java)
+ 
+     @JvmField
++    // Self-hosted deployment: the configured addresses come first (like a hosts file; the host names
++    // may not exist in public DNS), then the system resolver. No public DoH fallback.
+     val DNS: Dns = SequentialDns(
+-      Dns.SYSTEM,
+-      CustomDns("1.1.1.1"),
+       StaticDns(
+         mapOf(
+           BuildConfig.SIGNAL_URL.stripProtocol() to BuildConfig.SIGNAL_SERVICE_IPS.toSet(),
+@@ -59,11 +58,13 @@ class SignalServiceNetworkAccess(context: Context) {
+           BuildConfig.SIGNAL_CDSI_URL.stripProtocol() to BuildConfig.SIGNAL_CDSI_IPS.toSet(),
+           BuildConfig.SIGNAL_SVR2_URL.stripProtocol() to BuildConfig.SIGNAL_SVR2_IPS.toSet()
+         )
+-      )
++      ),
++      Dns.SYSTEM
+     )
+ 
++    // OkHttp looks up bare host names: drop the scheme, any port and path
+     private fun String.stripProtocol(): String {
+-      return this.removePrefix("https://")
++      return this.removePrefix("https://").substringBefore('/').substringBefore(':')
+     }
+ 
+     private const val COUNTRY_CODE_EGYPT = 20
+diff --git a/app/src/main/java/org/thoughtcrime/securesms/registration/ui/captcha/CaptchaFragment.kt b/app/src/main/java/org/thoughtcrime/securesms/registration/ui/captcha/CaptchaFragment.kt
+index 76cd2dd..abf4187 100644
+--- a/app/src/main/java/org/thoughtcrime/securesms/registration/ui/captcha/CaptchaFragment.kt
++++ b/app/src/main/java/org/thoughtcrime/securesms/registration/ui/captcha/CaptchaFragment.kt
+@@ -25,6 +25,18 @@ abstract class CaptchaFragment : LoggingFragment(R.layout.fragment_registration_
+   @SuppressLint("SetJavaScriptEnabled")
+   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+     super.onViewCreated(view, savedInstanceState)
++
++    // Self-hosted deployment: the server's captcha check is a stub; when the configured "URL" already is a
++    // captcha result (signalcaptcha://<token>), use it directly instead of loading a page in a WebView
++    // (which would neither trust the private CA nor use the app's pinned addresses).
++    if (BuildConfig.SIGNAL_CAPTCHA_URL.startsWith(RegistrationConstants.SIGNAL_CAPTCHA_SCHEME)) {
++      view.post {
++        handleCaptchaToken(BuildConfig.SIGNAL_CAPTCHA_URL.substring(RegistrationConstants.SIGNAL_CAPTCHA_SCHEME.length))
++        findNavController().navigateUp()
++      }
++      return
++    }
++
+     binding.registrationCaptchaWebView.settings.javaScriptEnabled = true
+     binding.registrationCaptchaWebView.clearCache(true)
+ 
+diff --git a/core/util/src/main/java/org/signal/core/util/Util.java b/core/util/src/main/java/org/signal/core/util/Util.java
+index 2a10381..5a2836f 100644
+--- a/core/util/src/main/java/org/signal/core/util/Util.java
++++ b/core/util/src/main/java/org/signal/core/util/Util.java
+@@ -348,7 +348,9 @@ public class Util {
+     }
+ 
+     long buildAge                   = currentTime - CoreUtilDependencies.INSTANCE.getBuildInfo().getBuildTimestamp();
+-    long timeUntilBuildDeprecation  = BUILD_LIFESPAN - buildAge;
++    // Self-hosted deployment: builds do not expire by age (reproducible builds carry the commit date and
++    // there is no update channel). Server-side remote deprecation below still applies.
++    long timeUntilBuildDeprecation  = TimeUnit.DAYS.toMillis(36500); // not Long.MAX_VALUE: callers convert to Int days
+     long timeUntilRemoteDeprecation = CoreUtilDependencies.INSTANCE.getTimeUntilRemoteDeprecation(currentTime);
+ 
+     if (timeUntilRemoteDeprecation != -1) {

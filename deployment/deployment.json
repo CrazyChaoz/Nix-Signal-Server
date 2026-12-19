@@ -1,0 +1,19 @@
+{
+  "domain": "signal.test",
+  "tlsPort": 8443,
+  "hosts": {
+    "chat": "chat.signal.test",
+    "storage": "storage.signal.test",
+    "cdn": "cdn.signal.test",
+    "sfu": "sfu.signal.test"
+  },
+  "staticIpv4": [
+    "127.0.0.1"
+  ],
+  "certificateAuthorityPem": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVWgAwIBAgIUd9bbFiqd/smPqntRz3aO5ixmPbswCgYIKoZIzj0EAwIw\nJTEjMCEGA1UEAwwaU2VsZi1ob3N0ZWQgU2lnbmFsIHRlc3QgQ0EwHhcNMjYxMTI1\nMTcyMTAyWhcNMzYxMTIyMTcyMTAyWjAlMSMwIQYDVQQDDBpTZWxmLWhvc3RlZCBT\naWduYWwgdGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCPicpQfMX3k\nH4PSUp5cvxsXvxvKUUH7RcZnx5WY6vRUcg2rSXD9xjrf4Alh/QMiR5QSN5FXGyJL\nBaT0zG8yHeKjYzBhMB0GA1UdDgQWBBShuhuW9NXagG98KybRyePA/njPujAfBgNV\nHSMEGDAWgBShuhuW9NXagG98KybRyePA/njPujAPBgNVHRMBAf8EBTADAQH/MA4G\nA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNJADBGAiEAy3Tq2MJlrFWkUqWwDlh0\nwyCOrJYrfJNSc0UNNEhu9xwCIQDbAoSzNM551xPuIrJoeVOW+X66SvyRQMsbgVDs\neVMPkA==\n-----END CERTIFICATE-----\n",
+  "unidentifiedSenderTrustRoot": "BXVmjJZJa5TJn35dPaAHDnh0H1YYQtsqIPJG26mfgdUD",
+  "zkgroupServerPublicParams": "AJArf3XD4/49ijdJDHf4ga6cZy6zOkIiee7gKhCh0Sh3LozJDG8nqovb+sMdTUlAl/O0lBcazwhuKwV1ZdGKGB4wHUQvcg7ZLxu5fM/9D5tsqcATx+3x4f2tp2NtOr4hPnrZMQJRUn3BUYNufGzjisUYFRxl8jiV26fsv00tfUJmDsHFvxNuw9RnBznGz4vCbfSFKweu1sS1Q9Jjwn2iEgncg6FBrIUC1+MuHFHMEZ+iiG3RXPVpbcv0JeZzKpnKPCheZa6McwwGVfTpuhrjNtpklaSHqde55HwaN0ONQR8oyBSY7rYyM3fsTE4M/KAlBP/CCjdOQ8LrUvMBajO6jjtW5snPEqPAGgzxqz+YL4gtPyAtGUlNdenI+WvDxlGpCUqr2f1HFKd9T31SxLZX0KGJ2DbuSoJq9D+VPSCe1cAj0B4QL9ngKJAj4jufvU234/MG8LxQhrrG36KZ6T4pRTZg9MT6jiDsxqQsio2ac/j4QGwhZ0pbE2fwnkRSWEF+dwBz0xaDaLHSQLyH39r9VFtry+zyXgoPIynJaiKJRcJgPEHwo2IogOcbkyqtS7hjctWt+Rz4Rr9vyD0Fj4A9uV4MGiFpliszTwcLlVS1aLMihTcnFEWkF7wT9g3i0VzGShqF9FZ9p2eTooy/HcOFFbDe5z+GSXv04DWGY92Ueg8+EmvihdUk7MVS+lAaBtW9wE9Co1MzlbHkPIBuj310MV5yVJdGUpvPbp/OnPCSLkpo1RPOKgO5R8X5FEVq0Vs9U06v+2bcjFhLQfcsLDRCAgwRis+k8hbVaYJNBj0662o+ZHRLZzFp3zxYpWMnTX+7ncR7Xa1+Dd+VZ1gXhTwCNWG4RcdQpz12X0l1aUZeF5lQw2FUQ/EOlb0Ep0Tk9ozsPg==",
+  "genericServerPublicParamsCalling": "AXCD6BLPTXYGGFyer67SOJv7+clG+VPiZVVUBOKTYPsr2q7hV743+9c1p/qtzS/REDJNa56htJRofqbmI+21UAhk5iXuSseFHbQ2y/29e+l5j1DVAXyBspPpcXL2ohTlZrZj7B7hEsJjxHrz409PSW/m4eW7YfFMoGG7wXIFxfou8vQAWqg2sBMv0tjy6EQ5c8Wrl4qy9g43RiKbTNmx/jJ61D9/OzJ+xV0+pyM+Cwm/hQ56imIntE8ZcP/A4MMGSWz1ocj7SMcUZ7nRSm8sS1J7Iu2f0fC9tw0An2/Yn5Y6",
+  "genericServerPublicParamsCallingPreV101": "AGgY/DNtO8gB3OWFuWllNmxyjNS64XSBbFZC32lV/DpVilo77d6HfJaqPjOjnDH/9+B+vC4QbbGLBk+b80R1/mc2kpg5PPT4xAGwhhh7NuziA3c6ULKSX+5pZfnAIrFWL+JswVUSpVJUpze554u4AkYGWBx1JsMHI0V+w2nOtYRckKCJ8VAk5djXLNh9ooitBHwYzLq6CWWOGkwEkKscNC6GDDRLYbQPh/vrvBJnsKElxCp9klv5G3SKmm3CzwalDMDy/8orbuCbzkUY6/srTIFlSzoi5SG6utDlf98BoUAQ",
+  "genericServerPublicParamsChat": "ADrJ+GFQvWCiKxofzgb3bZ/8rH6MRzDRHoerozV3zxFDjoSoRquLSxrbwX0jshwHqwb3M528+Kijz3xoU3xUvRp4qzsdu5AcjSjcfQheqj83HHULZmaoMwIHDUqqt33hWFrHqdns+f5E9YKdlnF9IyHZlWvzHZvFEYvrmHmhX+tBNmnrihjyJBUsVIBj4e7pJPJ09vasUr+TFYqyEDToQxOKLoAIZ3b42dPQ7XKT75HoILdu0hfkRIUIdey4z7rnQLqJBzcdHkvathYQROcNt+Ec7ExYDS+p1IzEv8H8ZS0o"
+}

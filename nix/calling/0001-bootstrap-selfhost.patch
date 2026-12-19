@@ -1,0 +1,30 @@
+diff --git a/docker/bootstrap/src/main.rs b/docker/bootstrap/src/main.rs
+index 6b954f4..887d4a3 100644
+--- a/docker/bootstrap/src/main.rs
++++ b/docker/bootstrap/src/main.rs
+@@ -30,6 +30,13 @@ async fn build_table(
+             Ok(())
+         }
+         Err(err) => {
++            // self-hosting: idempotent (the table survives restarts in a persistent DynamoDB)
++            if let Some(service_err) = err.as_service_error() {
++                if service_err.is_resource_in_use_exception() {
++                    eprintln!("  Table {} already exists", table_name);
++                    return Ok(());
++                }
++            }
+             eprintln!("  Error: {}", err);
+             Err(err.into())
+         }
+@@ -41,8 +48,9 @@ async fn build_table(
+ async fn main() -> Result<(), Error> {
+     // Be sure that AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are defined in the environment.
+     let sdk_config = aws_config::defaults(aws_config::BehaviorVersion::v2026_01_12())
+-        .endpoint_url("http://dynamodb:8000")
+-        .region(Region::new("us-west-1"))
++        // self-hosting: endpoint and region from the environment instead of the docker-compose names
++        .endpoint_url(std::env::var("DYNAMODB_ENDPOINT").unwrap_or_else(|_| "http://dynamodb:8000".to_owned()))
++        .region(Region::new(std::env::var("DYNAMODB_REGION").unwrap_or_else(|_| "us-west-1".to_owned())))
+         .load()
+         .await;
+ 

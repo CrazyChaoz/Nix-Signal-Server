@@ -1,0 +1,50 @@
+diff --git a/frontend/src/backend.rs b/frontend/src/backend.rs
+index 4750ae0..7aae09e 100644
+--- a/frontend/src/backend.rs
++++ b/frontend/src/backend.rs
+@@ -46,10 +46,23 @@ impl TryFrom<&str> for Address {
+     type Error = Error;
+     fn try_from(ip: &str) -> Result<Self, Error> {
+         let ip: IpAddr = ip.parse().map_err(|_| anyhow!("Can't parse backend ip"))?;
+-        Ok(Self((ip, 8080).into()))
++        Ok(Self((ip, signaling_port()).into()))
+     }
+ }
+ 
++/// Port of the backends' signaling API. Upstream runs every backend on its own host with port 8080;
++/// self-hosting on one machine needs a different port (8080 is the chat server). Set with
++/// CALLING_BACKEND_SIGNALING_PORT (default 8080).
++pub fn signaling_port() -> u16 {
++    static PORT: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
++        std::env::var("CALLING_BACKEND_SIGNALING_PORT")
++            .ok()
++            .and_then(|p| p.parse().ok())
++            .unwrap_or(8080)
++    });
++    *PORT
++}
++
+ #[derive(Deserialize, Debug)]
+ pub struct InfoResponse {
+     #[serde(rename = "directAccessIp")]
+diff --git a/frontend/src/load_balancer.rs b/frontend/src/load_balancer.rs
+index 991a0a8..eea35d2 100644
+--- a/frontend/src/load_balancer.rs
++++ b/frontend/src/load_balancer.rs
+@@ -17,7 +17,6 @@ use tokio::{
+ 
+ use crate::gcp_apis::InstanceLister;
+ 
+-const BACKEND_PORT: u16 = 8080;
+ const HEALTHCHECK_INTERVAL: Duration = Duration::from_secs(1); // Note: also the healthcheck timeout
+ const MAX_HOSTS: usize = 256; // somewhat arbitrary
+ 
+@@ -195,7 +194,7 @@ impl LoadBalancerTask {
+                 .build()
+                 .unwrap();
+             let mut last_weight = None;
+-            let uri = format!("http://{}:{}/health", ip, BACKEND_PORT);
++            let uri = format!("http://{}:{}/health", ip, crate::backend::signaling_port());
+ 
+             loop {
+                 let request = client.get(uri.clone()).send();

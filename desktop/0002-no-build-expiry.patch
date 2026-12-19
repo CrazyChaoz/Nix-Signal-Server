@@ -1,0 +1,53 @@
+diff --git a/scripts/get-expire-time.mjs b/scripts/get-expire-time.mjs
+index 72f50d2..7afbb8d 100644
+--- a/scripts/get-expire-time.mjs
++++ b/scripts/get-expire-time.mjs
+@@ -15,7 +15,11 @@ const isNotUpdatable = !parseVersion(packageJson.version).isUpdatable;
+ // NB: Build expirations are also determined via users' auto-update settings; see
+ // getExpirationTimestamp
+ const validDuration = DAY * 90;
+-const buildExpiration = buildCreation + validDuration;
++// Self-hosted build: no build-date expiry (0 = none, see ts/util/buildExpiration.std.ts). Signal's
++// limit keeps clients in step with Signal's servers; a self-hosted server can still expire old
++// clients through remote config (desktop.clientExpiration).
++const buildExpiration = 0;
++void validDuration;
+ 
+ const localProductionPath = join(
+   import.meta.dirname,
+diff --git a/ts/util/buildExpiration.std.ts b/ts/util/buildExpiration.std.ts
+index 65260f8..497a95c 100644
+--- a/ts/util/buildExpiration.std.ts
++++ b/ts/util/buildExpiration.std.ts
+@@ -1,7 +1,6 @@
+ // Copyright 2025 Signal Messenger, LLC
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 
+-import { Environment, getEnvironment } from '../environment.std.ts';
+ import type { LoggerType } from '../types/Logging.std.ts';
+ import { isNotUpdatable } from './version.std.ts';
+ import { isInPast } from './timestamp.std.ts';
+@@ -26,6 +25,10 @@ export function getBuildExpirationTimestamp({
+   autoDownloadUpdate,
+   logger,
+ }: GetBuildExpirationTimestampOptionsType): number {
++  // Self-hosted build without a packaged expiry: only the server's remote expiration applies
++  if (packagedBuildExpiration === 0) {
++    return remoteBuildExpiration ?? 0;
++  }
+   const localBuildExpiration =
+     isNotUpdatable(version) || autoDownloadUpdate
+       ? packagedBuildExpiration
+@@ -59,10 +62,8 @@ export function hasBuildExpired({
+   now,
+   logger,
+ }: HasBuildExpiredOptionsType): boolean {
+-  if (
+-    getEnvironment() !== Environment.PackagedApp &&
+-    buildExpirationTimestamp === 0
+-  ) {
++  // Self-hosted build: 0 means "never" in every environment
++  if (buildExpirationTimestamp === 0) {
+     return false;
+   }
+ 
